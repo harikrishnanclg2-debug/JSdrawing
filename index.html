@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drawing App</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #f3f4f6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+
+    h1 { margin-bottom: 12px; font-size: 24px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      margin-bottom: 12px;
+    }
+
+    .toolbar label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+
+    input[type="color"] { width: 38px; height: 32px; border: none; cursor: pointer; background: none; }
+
+    button {
+      padding: 7px 14px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button:hover { background: #e5e7eb; }
+    button.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+    button.danger { color: #dc2626; }
+
+    canvas {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+      cursor: crosshair;
+      touch-action: none;   /* stops page scrolling while drawing on touch screens */
+      max-width: 100%;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>🎨 Drawing App</h1>
+
+  <div class="toolbar">
+    <button id="brushBtn" class="active">✏️ Brush</button>
+    <button id="eraserBtn">🧽 Eraser</button>
+
+    <label>Color <input type="color" id="color" value="#000000"></label>
+
+    <label>Size
+      <input type="range" id="size" min="1" max="50" value="5">
+      <span id="sizeVal">5</span>
+    </label>
+
+    <button id="undoBtn">↩️ Undo</button>
+    <button id="clearBtn" class="danger">🗑️ Clear</button>
+    <button id="saveBtn">💾 Save</button>
+  </div>
+
+  <canvas id="canvas" width="900" height="520"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const colorInput = document.getElementById('color');
+    const sizeInput = document.getElementById('size');
+    const sizeVal = document.getElementById('sizeVal');
+    const brushBtn = document.getElementById('brushBtn');
+    const eraserBtn = document.getElementById('eraserBtn');
+
+    let drawing = false;
+    let tool = 'brush';
+    const history = [];          // saved canvas states for undo
+
+    // White background (so saved images are not transparent)
+    function fillWhite() {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    fillWhite();
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Convert pointer position to canvas coordinates (handles resized canvas)
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+        y: (e.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    function saveState() {
+      history.push(canvas.toDataURL());
+      if (history.length > 30) history.shift();   // keep last 30 steps
+    }
+
+    function startDraw(e) {
+      drawing = true;
+      saveState();
+      const { x, y } = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      draw(e);   // draws a dot on a simple click
+    }
+
+    function draw(e) {
+      if (!drawing) return;
+      const { x, y } = getPos(e);
+      ctx.strokeStyle = tool === 'eraser' ? '#ffffff' : colorInput.value;
+      ctx.lineWidth = sizeInput.value;
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+    }
+
+    function stopDraw() {
+      drawing = false;
+      ctx.beginPath();
+    }
+
+    // Pointer events cover mouse, touch, and pen
+    canvas.addEventListener('pointerdown', startDraw);
+    canvas.addEventListener('pointermove', draw);
+    window.addEventListener('pointerup', stopDraw);
+    canvas.addEventListener('pointerleave', stopDraw);
+
+    // Tools
+    brushBtn.onclick = () => {
+      tool = 'brush';
+      brushBtn.classList.add('active');
+      eraserBtn.classList.remove('active');
+    };
+    eraserBtn.onclick = () => {
+      tool = 'eraser';
+      eraserBtn.classList.add('active');
+      brushBtn.classList.remove('active');
+    };
+
+    sizeInput.oninput = () => sizeVal.textContent = sizeInput.value;
+
+    // Undo
+    document.getElementById('undoBtn').onclick = () => {
+      if (history.length === 0) return;
+      const img = new Image();
+      img.src = history.pop();
+      img.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+      };
+    };
+
+    // Clear
+    document.getElementById('clearBtn').onclick = () => {
+      saveState();
+      fillWhite();
+    };
+
+    // Save as PNG
+    document.getElementById('saveBtn').onclick = () => {
+      const link = document.createElement('a');
+      link.download = 'my-drawing.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    };
+
+    // Keyboard shortcut: Ctrl+Z to undo
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        document.getElementById('undoBtn').click();
+      }
+    });
+  </script>
+
+</body>
+</html>
